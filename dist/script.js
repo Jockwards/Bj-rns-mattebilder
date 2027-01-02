@@ -1,15 +1,18 @@
 class Math2Pic {
     constructor() {
-        this.mathInput    = document.getElementById('mathInput');
-        this.mathPreview  = document.getElementById('mathPreview');
-        this.downloadBtn  = document.getElementById('downloadBtn');
-        this.copyBtn      = document.getElementById('copyBtn');
+        this.mathInput     = document.getElementById('mathInput');
+        this.mathPreview   = document.getElementById('mathPreview');
+        this.downloadBtn   = document.getElementById('downloadBtn');
+        this.copyBtn       = document.getElementById('copyBtn');
         this.transparentBg = document.getElementById('transparentBg');
-        this.exampleBtns  = document.querySelectorAll('.example-btn');
-        this.sizeBtns     = document.querySelectorAll('.size-btn');
-        this.symbolBtns   = document.querySelectorAll('.symbol-btn');
-        this.imageScale   = 1.5; // default: medium
+        this.exampleBtns   = document.querySelectorAll('.example-btn');
+        this.sizeBtns      = document.querySelectorAll('.size-btn');
+        this.symbolBtns    = document.querySelectorAll('.symbol-btn');
+        this.imageScale    = 1.2;
+        this.renderSeq     = 0;
+        this.downloadLabel = this.downloadBtn.textContent;
 
+        this.applyPreviewScale();
         this.initEventListeners();
     }
 
@@ -17,28 +20,29 @@ class Math2Pic {
         this.downloadBtn.addEventListener('click', () => this.downloadImage('png'));
         this.copyBtn.addEventListener('click', () => this.copyToClipboard());
 
-        // Size selector
         this.sizeBtns.forEach(btn => {
             btn.addEventListener('click', () => {
-                this.sizeBtns.forEach(b => b.classList.remove('active'));
+                this.sizeBtns.forEach(b => {
+                    b.classList.remove('active');
+                    b.setAttribute('aria-pressed', 'false');
+                });
                 btn.classList.add('active');
+                btn.setAttribute('aria-pressed', 'true');
                 this.imageScale = parseFloat(btn.dataset.scale);
+                this.applyPreviewScale();
             });
         });
 
-        // Symbol insert buttons
         this.symbolBtns.forEach(btn => {
             btn.addEventListener('click', () => this.insertSymbol(btn.dataset.insert));
         });
 
-        // Auto-render on input with debounce
         let timeout;
         this.mathInput.addEventListener('input', () => {
             clearTimeout(timeout);
-            timeout = setTimeout(() => this.renderMath(), 500);
+            timeout = setTimeout(() => this.renderMath(), 350);
         });
 
-        // Example buttons
         this.exampleBtns.forEach(btn => {
             btn.addEventListener('click', () => {
                 this.mathInput.value = btn.getAttribute('data-formula');
@@ -46,10 +50,16 @@ class Math2Pic {
             });
         });
 
-        // Ctrl+Enter to render
         this.mathInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && e.ctrlKey) this.renderMath();
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                this.renderMath();
+            }
         });
+    }
+
+    applyPreviewScale() {
+        document.documentElement.style.setProperty('--preview-scale', String(this.imageScale));
     }
 
     insertSymbol(text) {
@@ -59,7 +69,6 @@ class Math2Pic {
         const before = el.value.slice(0, start);
         const after  = el.value.slice(end);
         el.value = before + text + after;
-        // Place cursor inside braces if present, otherwise after inserted text
         const cursorOffset = text.includes('{}') ? before.length + text.indexOf('{}') + 1
                            : text.includes('()') ? before.length + text.indexOf('()') + 1
                            : text === '| |'      ? before.length + 1
@@ -67,6 +76,117 @@ class Math2Pic {
         el.selectionStart = el.selectionEnd = cursorOffset;
         el.focus();
         el.dispatchEvent(new Event('input'));
+    }
+
+    findMatching(str, openIdx, openChar = '(', closeChar = ')') {
+        let depth = 0;
+        for (let i = openIdx; i < str.length; i++) {
+            if (str[i] === openChar) depth++;
+            else if (str[i] === closeChar) {
+                depth--;
+                if (depth === 0) return i;
+            }
+        }
+        return -1;
+    }
+
+    replaceSqrt(input) {
+        let out = '';
+        let i = 0;
+        while (i < input.length) {
+            const idx = input.indexOf('sqrt(', i);
+            if (idx === -1) {
+                out += input.slice(i);
+                break;
+            }
+            out += input.slice(i, idx);
+            const close = this.findMatching(input, idx + 4);
+            if (close === -1) {
+                out += input.slice(idx);
+                break;
+            }
+            const inner = this.replaceSqrt(input.slice(idx + 5, close));
+            out += `\\sqrt{${inner}}`;
+            i = close + 1;
+        }
+        return out;
+    }
+
+    readAtomLeft(str, slashIdx) {
+        let i = slashIdx - 1;
+        while (i >= 0 && /\s/.test(str[i])) i--;
+        if (i < 0) return null;
+        if (str[i] === ')') {
+            let depth = 0;
+            for (let j = i; j >= 0; j--) {
+                if (str[j] === ')') depth++;
+                else if (str[j] === '(') {
+                    depth--;
+                    if (depth === 0) return { start: j, end: i + 1, text: str.slice(j + 1, i), wrapped: true };
+                }
+            }
+            return null;
+        }
+        if (str[i] === '}') {
+            let depth = 0;
+            for (let j = i; j >= 0; j--) {
+                if (str[j] === '}') depth++;
+                else if (str[j] === '{') {
+                    depth--;
+                    if (depth === 0) {
+                        let start = j;
+                        while (start > 0 && /[\\a-zA-Z]/.test(str[start - 1])) start--;
+                        return { start, end: i + 1, text: str.slice(start, i + 1), wrapped: false };
+                    }
+                }
+            }
+            return null;
+        }
+        let end = i + 1;
+        while (i >= 0 && /[a-zA-Z0-9.\\]/.test(str[i])) i--;
+        if (end === i + 1) return null;
+        return { start: i + 1, end, text: str.slice(i + 1, end), wrapped: false };
+    }
+
+    readAtomRight(str, slashIdx) {
+        let i = slashIdx + 1;
+        while (i < str.length && /\s/.test(str[i])) i++;
+        if (i >= str.length) return null;
+        if (str[i] === '(') {
+            const close = this.findMatching(str, i);
+            if (close === -1) return null;
+            return { start: i, end: close + 1, text: str.slice(i + 1, close), wrapped: true };
+        }
+        if (str[i] === '\\') {
+            let j = i + 1;
+            while (j < str.length && /[a-zA-Z]/.test(str[j])) j++;
+            if (str[j] === '{') {
+                const close = this.findMatching(str, j, '{', '}');
+                if (close !== -1) return { start: i, end: close + 1, text: str.slice(i, close + 1), wrapped: false };
+            }
+            return { start: i, end: j, text: str.slice(i, j), wrapped: false };
+        }
+        let j = i;
+        while (j < str.length && /[a-zA-Z0-9.]/.test(str[j])) j++;
+        if (j === i) return null;
+        return { start: i, end: j, text: str.slice(i, j), wrapped: false };
+    }
+
+    replaceFractions(input) {
+        let latex = input;
+        for (let guard = 0; guard < 40; guard++) {
+            const slash = latex.indexOf('/');
+            if (slash === -1) break;
+            const left = this.readAtomLeft(latex, slash);
+            const right = this.readAtomRight(latex, slash);
+            if (!left || !right) {
+                latex = latex.slice(0, slash) + '∕' + latex.slice(slash + 1);
+                continue;
+            }
+            const frac = `\\frac{${left.text}}{${right.text}}`;
+            latex = latex.slice(0, left.start) + frac + latex.slice(right.end);
+        }
+        return latex.replace(/∕/g, '/');
     }
 
     convertToLatex(input) {
@@ -79,162 +199,223 @@ class Math2Pic {
         latex = latex.replace(/\bsum\b/g, '\\sum');
         latex = latex.replace(/\blim\b/g, '\\lim');
         latex = latex.replace(/\b(sin|cos|tan|sec|csc|cot|arcsin|arccos|arctan|sinh|cosh|tanh|log|ln|exp)\b/g, '\\$1');
-        latex = latex.replace(/sqrt\(([^)]+)\)/g, '\\sqrt{$1}');
-        latex = latex.replace(/\(([^)]+)\)\/\(([^)]+)\)/g, '\\frac{$1}{$2}');
-        latex = latex.replace(/(\w+|\d+)\/(\w+|\d+)/g, '\\frac{$1}{$2}');
+        latex = this.replaceSqrt(latex);
+        latex = latex.replace(/\+\/-/g, '\\pm');
+        latex = latex.replace(/-\+/g, '\\mp');
+        latex = this.replaceFractions(latex);
         latex = latex.replace(/([a-zA-Z0-9)}\]])_\{([^}]+)\}/g, '$1_{$2}');
-        latex = latex.replace(/([a-zA-Z0-9)}\]])\^{([^}]+)}/g, '$1^{$2}');
-        latex = latex.replace(/([a-zA-Z0-9)}\]])_([a-zA-Z0-9])/g, '$1_{$2}');
-        latex = latex.replace(/([a-zA-Z0-9)}\]])\^([a-zA-Z0-9])/g, '$1^{$2}');
+        latex = latex.replace(/([a-zA-Z0-9)}\]])\^\{([^}]+)\}/g, '$1^{$2}');
+        latex = latex.replace(/([a-zA-Z0-9)}\]])_([a-zA-Z0-9]+)/g, '$1_{$2}');
+        latex = latex.replace(/([a-zA-Z0-9)}\]])\^([a-zA-Z0-9]+)/g, '$1^{$2}');
         latex = latex.replace(/(\\(?:lim|sum|int))_\{([^}]+)\}\^\{([^}]+)\}/g, '$1_{$2}^{$3}');
         latex = latex.replace(/(\\(?:lim|sum|int))_\{([^}]+)\}/g, '$1_{$2}');
         latex = latex.replace(/(\\lim)_([a-zA-Z0-9]+)\s*->\s*([a-zA-Z0-9\\infty]+)/g, '$1_{$2 \\to $3}');
-        latex = latex.replace(/->/g, '\\to');
         latex = latex.replace(/<->/g, '\\leftrightarrow');
+        latex = latex.replace(/->/g, '\\to');
         latex = latex.replace(/<=/g, '\\leq');
         latex = latex.replace(/>=/g, '\\geq');
         latex = latex.replace(/!=/g, '\\neq');
         latex = latex.replace(/\*/g, ' \\cdot ');
-        latex = latex.replace(/\+\/-/g, '\\pm');
-        latex = latex.replace(/-\+/g, '\\mp');
         return latex;
+    }
+
+    setPreviewMessage(text, isError = false) {
+        this.mathPreview.textContent = text;
+        this.mathPreview.classList.toggle('is-error', isError);
+        this.mathPreview.classList.remove('has-content');
     }
 
     async renderMath() {
         const input = this.mathInput.value.trim();
-        const dlBtns = [this.downloadBtn];
+        const seq = ++this.renderSeq;
 
-        // Copy button works from raw input — enable as soon as there's text
         this.copyBtn.disabled = !input;
 
         if (!input) {
-            this.mathPreview.innerHTML = 'Din ekvation kommer att visas här...';
-            this.mathPreview.classList.remove('has-content');
-            dlBtns.forEach(b => b.disabled = true);
+            this.setPreviewMessage('Din ekvation kommer att visas här...');
+            this.downloadBtn.disabled = true;
             return;
         }
 
         try {
-            this.mathPreview.innerHTML = '<div class="loading"></div>Renderar...';
+            this.mathPreview.innerHTML = '<div class="loading" aria-hidden="true"></div>Renderar...';
+            this.mathPreview.classList.remove('is-error');
             const latex = this.convertToLatex(input);
+            if (seq !== this.renderSeq) return;
             this.mathPreview.innerHTML = `$$${latex}$$`;
             if (window.MathJax?.typesetPromise) {
                 await window.MathJax.typesetPromise([this.mathPreview]);
+            } else {
+                throw new Error('MathJax is not ready');
             }
+            if (seq !== this.renderSeq) return;
             this.mathPreview.classList.add('has-content');
-            dlBtns.forEach(b => b.disabled = false);
+            this.downloadBtn.disabled = !this.mathPreview.querySelector('svg');
         } catch (error) {
+            if (seq !== this.renderSeq) return;
             console.error('Rendering error:', error);
-            this.mathPreview.innerHTML = `<span style="color:red;">Fel vid rendering av ekvation. Kontrollera din syntax.</span>`;
-            this.mathPreview.classList.remove('has-content');
-            dlBtns.forEach(b => b.disabled = true);
+            this.setPreviewMessage('Fel vid rendering av ekvation. Kontrollera din syntax.', true);
+            this.downloadBtn.disabled = true;
         }
     }
 
     async downloadImage(format = 'png') {
         const svgElement = this.mathPreview.querySelector('svg');
-        if (!svgElement) { alert('Ingen ekvation att ladda ner. Rendera en ekvation först.'); return; }
+        if (!svgElement) {
+            alert('Ingen ekvation att ladda ner. Rendera en ekvation först.');
+            return;
+        }
+        this.downloadBtn.disabled = true;
+        this.downloadBtn.textContent = 'Skapar bild...';
         try {
-            this.convertSVGToCanvas(svgElement, format);
-        } catch (error) {            console.error('Download error:', error);
+            await this.convertSVGToCanvas(svgElement, format);
+        } catch (error) {
+            console.error('Download error:', error);
             alert('Misslyckades med att ladda ner bild. Försök igen.');
+        } finally {
+            this.downloadBtn.textContent = this.downloadLabel;
+            this.downloadBtn.disabled = !this.mathPreview.querySelector('svg');
         }
     }
 
     convertSVGToCanvas(svgElement, format) {
         const transparent = format === 'png' && this.transparentBg.checked;
-        try {
-            const standalone = this.buildStandaloneSVG(svgElement, 20, transparent);
-            this.rasterizeStandaloneSVG(standalone, format, this.imageScale, transparent);
-        } catch (e) {
-            console.error('SVG conversion failed:', e);
-            this.fallbackTextDownload(format);
-        }
+        const standalone = this.buildStandaloneSVG(svgElement, 24, transparent);
+        return this.rasterizeStandaloneSVG(standalone, format, transparent);
     }
 
-    buildStandaloneSVG(svgElement, padding = 20, transparent = false) {
+    measureUnitPx(unit, fontSizePx) {
+        const probe = document.createElement('div');
+        probe.style.cssText = `position:absolute;visibility:hidden;pointer-events:none;font-size:${fontSizePx}px;width:1${unit};height:1${unit};`;
+        document.body.appendChild(probe);
+        const px = probe.getBoundingClientRect().width;
+        probe.remove();
+        return px;
+    }
+
+    parseLengthToPx(value, fallback, fontSizePx) {
+        if (!value) return fallback;
+        const match = String(value).trim().match(/^([0-9]*\.?[0-9]+)(ex|em|px)?$/i);
+        if (!match) return fallback;
+        const amount = parseFloat(match[1]);
+        const unit = (match[2] || 'px').toLowerCase();
+        if (unit === 'px') return amount;
+        const unitPx = this.measureUnitPx(unit, fontSizePx);
+        return amount * (unitPx || fallback);
+    }
+
+    buildStandaloneSVG(svgElement, padding = 24, transparent = false) {
         const clone = svgElement.cloneNode(true);
         clone.removeAttribute('style');
-        let bbox;
-        try {
-            bbox = svgElement.getBBox();
-        } catch (e) {
-            const r = svgElement.getBoundingClientRect();
-            bbox = { x: 0, y: 0, width: r.width, height: r.height };
+
+        const rect = svgElement.getBoundingClientRect();
+        const referenceFontPx = 18;
+        let naturalWidth = this.parseLengthToPx(svgElement.getAttribute('width'), rect.width, referenceFontPx);
+        let naturalHeight = this.parseLengthToPx(svgElement.getAttribute('height'), rect.height, referenceFontPx);
+        if (!naturalWidth || !naturalHeight) {
+            naturalWidth = Math.max(rect.width, 1);
+            naturalHeight = Math.max(rect.height, 1);
         }
-        const width  = Math.max(2, Math.ceil(bbox.width)  + padding * 2);
-        const height = Math.max(2, Math.ceil(bbox.height) + padding * 2);
-        const translateX = padding - bbox.x;
-        const translateY = padding - bbox.y;
-        const serializer = new XMLSerializer();
-        const children = Array.from(clone.childNodes).map(n => serializer.serializeToString(n)).join('');
-        let defsBlock = '';
-        if (!children.includes('<defs')) {
-            const globalSVG = document.querySelector('svg.mjx-svg-global, svg[style*="width: 0"][style*="height: 0"], svg[height="0"][width="0"]');
-            if (globalSVG) {
-                const defsNode = globalSVG.querySelector('defs');
-                if (defsNode) defsBlock = serializer.serializeToString(defsNode);
+
+        const previewScale = this.imageScale || 1;
+        const exportScale = 2 * previewScale;
+        const width = Math.max(2, Math.ceil(naturalWidth * exportScale) + padding * 2);
+        const height = Math.max(2, Math.ceil(naturalHeight * exportScale) + padding * 2);
+
+        let viewBox = svgElement.getAttribute('viewBox');
+        if (!viewBox) {
+            try {
+                const bbox = svgElement.getBBox();
+                viewBox = `${bbox.x} ${bbox.y} ${bbox.width} ${bbox.height}`;
+            } catch (e) {
+                viewBox = `0 0 ${naturalWidth} ${naturalHeight}`;
             }
         }
+
+        clone.setAttribute('width', String(Math.ceil(naturalWidth * exportScale)));
+        clone.setAttribute('height', String(Math.ceil(naturalHeight * exportScale)));
+        clone.setAttribute('viewBox', viewBox);
+        clone.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+
+        const serializer = new XMLSerializer();
+        const inner = serializer.serializeToString(clone);
         return [
             '<?xml version="1.0" encoding="UTF-8"?>',
             `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
-            defsBlock,
             transparent ? '' : '<rect width="100%" height="100%" fill="white"/>',
-            `<g transform="translate(${translateX}, ${translateY})">${children}</g>`,
+            `<g transform="translate(${padding}, ${padding})">${inner}</g>`,
             '</svg>'
         ].join('');
     }
 
-    rasterizeStandaloneSVG(svgString, format, scale = 2, transparent = false) {
-        const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
-        const url  = URL.createObjectURL(blob);
-        const img  = new Image();
+    loadSvgImage(svgString) {
+        return new Promise((resolve, reject) => {
+            const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const img = new Image();
+            img.onload = () => resolve({ img, cleanup: () => URL.revokeObjectURL(url) });
+            img.onerror = () => {
+                URL.revokeObjectURL(url);
+                try {
+                    const dataUrl = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svgString)));
+                    const img2 = new Image();
+                    img2.onload = () => resolve({ img: img2, cleanup: null });
+                    img2.onerror = () => reject(new Error('Image load failed'));
+                    img2.src = dataUrl;
+                } catch (e) {
+                    reject(e);
+                }
+            };
+            img.src = url;
+        });
+    }
 
-        const drawAndDownload = (imgEl, cleanup) => {
-            const canvas = document.createElement('canvas');
-            canvas.width  = imgEl.width  * scale;
-            canvas.height = imgEl.height * scale;
-            const ctx = canvas.getContext('2d');
-            if (!transparent) {
-                ctx.fillStyle = 'white';
-                ctx.fillRect(0, 0, canvas.width, canvas.height);
-            }
-            ctx.setTransform(scale, 0, 0, scale, 0, 0);
-            ctx.drawImage(imgEl, 0, 0);
+    async rasterizeStandaloneSVG(svgString, format, transparent = false) {
+        const { img, cleanup } = await this.loadSvgImage(svgString);
+        const width = img.naturalWidth || img.width;
+        const height = img.naturalHeight || img.height;
+        if (!width || !height) {
             if (cleanup) cleanup();
-            const mimeType = format === 'jpg' ? 'image/jpeg' : 'image/png';
-            canvas.toBlob((blobOut) => {
-                if (!blobOut) { this.fallbackTextDownload(format); return; }
-                const outUrl = URL.createObjectURL(blobOut);
-                const a = document.createElement('a');
-                a.href = outUrl;
-                a.download = `matematik-ekvation.${format}`;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(outUrl);
-            }, mimeType, format === 'jpg' ? 0.92 : 1.0);
-        };
+            throw new Error('Exported SVG had no size');
+        }
 
-        img.onload = () => { drawAndDownload(img, () => URL.revokeObjectURL(url)); };
-        img.onerror = () => {
-            URL.revokeObjectURL(url);
-            try {
-                const base64  = btoa(unescape(encodeURIComponent(svgString)));
-                const dataUrl = 'data:image/svg+xml;base64,' + base64;
-                const img2 = new Image();
-                img2.onload  = () => drawAndDownload(img2, null);
-                img2.onerror = () => this.fallbackTextDownload(format);
-                img2.src = dataUrl;
-            } catch (e) { this.fallbackTextDownload(format); }
-        };
-        img.src = url;
+        const maxSide = 4096;
+        const fit = Math.min(1, maxSide / Math.max(width, height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(width * fit));
+        canvas.height = Math.max(1, Math.round(height * fit));
+        const ctx = canvas.getContext('2d');
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        if (!transparent) {
+            ctx.fillStyle = 'white';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        if (cleanup) cleanup();
+
+        const mimeType = format === 'jpg' ? 'image/jpeg' : 'image/png';
+        const blobOut = await new Promise(resolve => canvas.toBlob(resolve, mimeType, format === 'jpg' ? 0.92 : 1.0));
+        if (!blobOut) {
+            this.fallbackTextDownload(format);
+            return;
+        }
+        const outUrl = URL.createObjectURL(blobOut);
+        const a = document.createElement('a');
+        a.href = outUrl;
+        a.download = `matematik-ekvation.${format === 'jpg' ? 'jpg' : 'png'}`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(outUrl);
     }
 
     async copyToClipboard() {
         const input = this.mathInput.value.trim();
-        if (!input) { alert('Ingen ekvation att kopiera. Skriv en ekvation först.'); return; }
+        if (!input) {
+            alert('Ingen ekvation att kopiera. Skriv en ekvation först.');
+            return;
+        }
         if (!navigator.clipboard?.writeText) {
             alert('Din webbläsare stöder inte kopiering till urklipp.');
             return;
@@ -256,12 +437,8 @@ class Math2Pic {
         const greekMap = { alpha:'α',beta:'β',gamma:'γ',delta:'δ',epsilon:'ε',zeta:'ζ',eta:'η',theta:'θ',iota:'ι',kappa:'κ',lambda:'λ',mu:'μ',nu:'ν',xi:'ξ',pi:'π',rho:'ρ',sigma:'σ',tau:'τ',upsilon:'υ',phi:'φ',chi:'χ',psi:'ψ',omega:'ω' };
 
         let s = input;
-
-        // Greek letters
         s = s.replace(/\b(alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|pi|rho|sigma|tau|upsilon|phi|chi|psi|omega)\b/gi,
             m => greekMap[m.toLowerCase()] || m);
-
-        // Common words
         s = s.replace(/\binfinity\b/gi, '∞');
         s = s.replace(/\bapprox\b/gi, '≈');
         s = s.replace(/\bangle\b/gi, '∠');
@@ -269,21 +446,15 @@ class Math2Pic {
         s = s.replace(/\bintegral\b/gi, '∫');
         s = s.replace(/\bsum\b/gi, 'Σ');
         s = s.replace(/\blim\b/gi, 'lim');
-
-        // Fractions: (a)/(b) or a/b
         s = s.replace(/\(([^)]+)\)\/\(([^)]+)\)/g, '($1)/($2)');
-
-        // Superscripts: ^{abc} or ^x (single char)
         s = s.replace(/\^\{([^}]+)\}/g, (_, exp) =>
             [...exp].map(c => superMap[c] || c).join(''));
-        s = s.replace(/\^([a-zA-Z0-9])/g, (_, c) => superMap[c] || ('^' + c));
-
-        // Subscripts: _{abc} or _x (single char)
+        s = s.replace(/\^([a-zA-Z0-9]+)/g, (_, exp) =>
+            [...exp].map(c => superMap[c] || c).join(''));
         s = s.replace(/_\{([^}]+)\}/g, (_, sub) =>
             [...sub].map(c => subMap[c] || c).join(''));
-        s = s.replace(/_([a-zA-Z0-9])/g, (_, c) => subMap[c] || ('_' + c));
-
-        // Operators
+        s = s.replace(/_([a-zA-Z0-9]+)/g, (_, sub) =>
+            [...sub].map(c => subMap[c] || c).join(''));
         s = s.replace(/<->/g, '↔');
         s = s.replace(/->/g, '→');
         s = s.replace(/<=/g, '≤');
@@ -292,98 +463,67 @@ class Math2Pic {
         s = s.replace(/\+\/-/g, '±');
         s = s.replace(/-\+/g, '∓');
         s = s.replace(/\*/g, '·');
-
         return s;
     }
 
-    rasterizeToBlob(svgString, scale = 2) {
-        return new Promise((resolve, reject) => {
-            const tryRasterize = (src, cleanup) => {
-                const img = new Image();
-                img.onload = () => {
-                    try {
-                        const canvas = document.createElement('canvas');
-                        canvas.width  = img.width  * scale;
-                        canvas.height = img.height * scale;
-                        const ctx = canvas.getContext('2d');
-                        ctx.fillStyle = 'white';
-                        ctx.fillRect(0, 0, canvas.width, canvas.height);
-                        ctx.setTransform(scale, 0, 0, scale, 0, 0);
-                        ctx.drawImage(img, 0, 0);
-                        if (cleanup) cleanup();
-                        canvas.toBlob(b => b ? resolve(b) : reject(new Error('toBlob failed')), 'image/png', 1.0);
-                    } catch (e) { reject(e); }
-                };
-                img.onerror = () => {
-                    if (cleanup) cleanup();
-                    reject(new Error('Image load failed'));
-                };
-                img.src = src;
-            };
-
-            const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
-            const url  = URL.createObjectURL(blob);
-            const img  = new Image();
-            img.onload = () => {
-                tryRasterize(url, () => URL.revokeObjectURL(url));
-            };
-            img.onerror = () => {
-                URL.revokeObjectURL(url);
-                try {
-                    const dataUrl = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svgString)));
-                    tryRasterize(dataUrl, null);
-                } catch (e) { reject(e); }
-            };
-            img.src = url;
-        });
-    }
-
     fallbackTextDownload(format) {
+        const text = this.convertToUnicode(this.mathInput.value.trim()) || this.mathInput.value;
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d');
-        canvas.width = 400; canvas.height = 200;
-        ctx.fillStyle = 'white'; ctx.fillRect(0, 0, 400, 200);
-        ctx.fillStyle = 'black'; ctx.font = '24px serif';
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(this.mathInput.value, 200, 100);
-        ctx.font = '12px sans-serif';
-        ctx.fillText('(Förenklad textversion)', 200, 140);
+        ctx.font = '32px "Times New Roman", serif';
+        const metrics = ctx.measureText(text);
+        canvas.width = Math.max(320, Math.ceil(metrics.width) + 64);
+        canvas.height = 140;
+        ctx.fillStyle = 'white';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = 'black';
+        ctx.font = '32px "Times New Roman", serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, canvas.width / 2, 58);
+        ctx.font = '14px sans-serif';
+        ctx.fillText('(Förenklad textversion)', canvas.width / 2, 104);
         const mimeType = format === 'jpg' ? 'image/jpeg' : 'image/png';
         canvas.toBlob((blob) => {
             if (!blob) { alert('Misslyckades med att skapa bild.'); return; }
             const url = URL.createObjectURL(blob);
             const link = document.createElement('a');
-            link.href = url; link.download = `matematik-ekvation.${format}`;
-            document.body.appendChild(link); link.click();
-            document.body.removeChild(link); URL.revokeObjectURL(url);
-        }, mimeType, 0.9);
+            link.href = url;
+            link.download = `matematik-ekvation.${format === 'jpg' ? 'jpg' : 'png'}`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+        }, mimeType, 0.92);
     }
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-    const initApp = () => {
-        new Math2Pic();
+function startApp() {
+    if (window.__math2picStarted) return;
+    window.__math2picStarted = true;
+    new Math2Pic();
+}
 
-        // Show keyboard shortcut hint briefly
-        const hint = document.createElement('div');
-        hint.style.cssText = 'position:fixed;bottom:20px;right:20px;background:rgba(0,0,0,0.8);color:white;padding:10px;border-radius:5px;font-size:12px;opacity:0;transition:opacity 0.3s;pointer-events:none;z-index:1000;';
-        hint.textContent = 'Tryck Ctrl+Enter för att rendera ekvation';
-        document.body.appendChild(hint);
-        setTimeout(() => {
-            hint.style.opacity = '1';
-            setTimeout(() => { hint.style.opacity = '0'; }, 3000);
-        }, 1000);
-    };
-
+function waitForMathJax() {
     if (window.MathJax?.startup?.promise) {
-        window.MathJax.startup.promise.then(initApp).catch(initApp);
-    } else {
-        setTimeout(() => {
-            if (window.MathJax?.startup?.promise) {
-                window.MathJax.startup.promise.then(initApp).catch(initApp);
-            } else {
-                initApp();
-            }
-        }, 2000);
+        window.MathJax.startup.promise.then(startApp).catch(() => {
+            const preview = document.getElementById('mathPreview');
+            if (preview) preview.textContent = 'Kunde inte ladda matematikrenderaren. Kontrollera nätverket och ladda om sidan.';
+        });
+        return;
     }
-});
+    let tries = 0;
+    const timer = setInterval(() => {
+        tries += 1;
+        if (window.MathJax?.startup?.promise) {
+            clearInterval(timer);
+            waitForMathJax();
+        } else if (tries > 40) {
+            clearInterval(timer);
+            const preview = document.getElementById('mathPreview');
+            if (preview) preview.textContent = 'Kunde inte ladda matematikrenderaren. Kontrollera nätverket och ladda om sidan.';
+        }
+    }, 100);
+}
+
+document.addEventListener('DOMContentLoaded', waitForMathJax);
