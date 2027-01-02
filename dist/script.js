@@ -303,6 +303,7 @@ class Math2Pic {
         this.copyBtn.disabled = !input;
 
         if (!input) {
+            delete this.mathPreview.dataset.rendering;
             this.setPreviewMessage('Din ekvation kommer att visas här...');
             this.setDownloadEnabled(false);
             return;
