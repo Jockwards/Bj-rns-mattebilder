@@ -309,6 +309,7 @@ class Math2Pic {
         }
 
         try {
+            this.mathPreview.dataset.rendering = '1';
             this.mathPreview.innerHTML = '<div class="loading" aria-hidden="true"></div>Renderar...';
             this.mathPreview.classList.remove('is-error');
             const latex = this.convertToLatex(input);
@@ -322,9 +323,12 @@ class Math2Pic {
                 throw new Error('MathJax is not ready');
             }
             if (seq !== this.renderSeq) return;
+            if (!this.mathPreview.querySelector('svg')) {
+                throw new Error('MathJax render produced no equation');
+            }
             this.mathPreview.classList.remove('is-error');
             this.mathPreview.classList.add('has-content');
-            this.setDownloadEnabled(!!this.mathPreview.querySelector('svg'));
+            this.setDownloadEnabled(true);
         } catch (error) {
             if (seq !== this.renderSeq) return;
             console.error('Rendering error:', error);
@@ -336,6 +340,8 @@ class Math2Pic {
                 true
             );
             this.setDownloadEnabled(false);
+        } finally {
+            if (seq === this.renderSeq) delete this.mathPreview.dataset.rendering;
         }
     }
 
@@ -620,7 +626,7 @@ function startApp() {
 
 function showMathJaxLoadError() {
     const preview = document.getElementById('mathPreview');
-    if (!preview || preview.classList.contains('has-content') || preview.dataset.loadErrorShown === '1') return;
+    if (!preview || preview.classList.contains('has-content') || preview.dataset.rendering === '1' || preview.querySelector('svg') || preview.dataset.loadErrorShown === '1') return;
     preview.dataset.loadErrorShown = '1';
     preview.textContent = 'Kunde inte ladda matematikrenderaren. Kontrollera nätverket och ladda om sidan.';
     preview.classList.add('is-error');
