@@ -113,62 +113,76 @@ class Math2Pic {
         return out;
     }
 
-    readAtomLeft(str, slashIdx) {
-        let i = slashIdx - 1;
-        while (i >= 0 && /\s/.test(str[i])) i--;
-        if (i < 0) return null;
-        if (str[i] === ')') {
-            let depth = 0;
-            for (let j = i; j >= 0; j--) {
-                if (str[j] === ')') depth++;
-                else if (str[j] === '(') {
-                    depth--;
-                    if (depth === 0) return { start: j, end: i + 1, text: str.slice(j + 1, i), wrapped: true };
-                }
+    findOpen(str, closeIdx, openChar, closeChar) {
+        let depth = 0;
+        for (let i = closeIdx; i >= 0; i--) {
+            if (str[i] === closeChar) depth++;
+            else if (str[i] === openChar) {
+                depth--;
+                if (depth === 0) return i;
             }
-            return null;
         }
-        if (str[i] === '}') {
-            let depth = 0;
-            for (let j = i; j >= 0; j--) {
-                if (str[j] === '}') depth++;
-                else if (str[j] === '{') {
-                    depth--;
-                    if (depth === 0) {
-                        let start = j;
-                        while (start > 0 && /[\\a-zA-Z]/.test(str[start - 1])) start--;
-                        if (start > 0 && (str[start - 1] === '_' || str[start - 1] === '^')) {
-                            const marker = start - 1;
-                            if (marker > 0 && str[marker - 1] === ')') {
-                                let depth = 0;
-                                for (let k = marker - 1; k >= 0; k--) {
-                                    if (str[k] === ')') depth++;
-                                    else if (str[k] === '(') {
-                                        depth--;
-                                        if (depth === 0) { start = k; break; }
-                                    }
-                                }
-                            } else {
-                                start = this.extendAtomLeft(str, marker);
-                            }
-                        }
-                        return { start, end: i + 1, text: str.slice(start, i + 1), wrapped: false };
-                    }
-                }
-            }
-            return null;
-        }
-        let end = i + 1;
-        while (i >= 0 && /[a-zA-Z0-9.\\_^]/.test(str[i])) i--;
-        if (end === i + 1) return null;
-        const start = this.extendAtomLeft(str, i + 1);
-        return { start, end, text: str.slice(start, end), wrapped: false };
+        return -1;
     }
 
-    extendAtomLeft(str, start) {
-        let i = start;
-        while (i > 0 && /[a-zA-Z0-9.\\]/.test(str[i - 1])) i--;
+    skipSpaceLeft(str, idx) {
+        let i = idx;
+        while (i >= 0 && /\s/.test(str[i])) i--;
         return i;
+    }
+
+    readAtomLeft(str, slashIdx) {
+        let end = slashIdx;
+        while (end > 0 && /\s/.test(str[end - 1])) end--;
+        if (end <= 0) return null;
+
+        let i = end;
+        while (i > 0 && str[i - 1] === '}') {
+            const open = this.findOpen(str, i - 1, '{', '}');
+            if (open > 0 && (str[open - 1] === '_' || str[open - 1] === '^')) {
+                i = open - 1;
+                continue;
+            }
+            break;
+        }
+
+        let start = i;
+        if (i > 0 && str[i - 1] === ')') {
+            const open = this.findOpen(str, i - 1, '(', ')');
+            if (open === -1) return null;
+            start = open;
+        } else if (i > 0 && str[i - 1] === '}') {
+            const denOpen = this.findOpen(str, i - 1, '{', '}');
+            if (denOpen === -1) return null;
+            const beforeDen = this.skipSpaceLeft(str, denOpen - 1);
+            if (beforeDen >= 0 && str[beforeDen] === '}') {
+                const numOpen = this.findOpen(str, beforeDen, '{', '}');
+                if (numOpen > 0) {
+                    let cmd = numOpen;
+                    while (cmd > 0 && /[\\a-zA-Z]/.test(str[cmd - 1])) cmd--;
+                    start = cmd;
+                } else {
+                    start = denOpen;
+                }
+            } else {
+                start = denOpen;
+                while (start > 0 && /[\\a-zA-Z]/.test(str[start - 1])) start--;
+            }
+        } else {
+            while (start > 0 && /[a-zA-Z0-9.\\]/.test(str[start - 1])) start--;
+        }
+
+        if (start === end) return null;
+        let text = str.slice(start, end);
+        let wrapped = false;
+        if (text.startsWith('(') && /\)(?:[_^]\{[^}]*\})*$/.test(text)) {
+            const close = text.indexOf(')');
+            if (close === text.length - 1) {
+                text = text.slice(1, -1);
+                wrapped = true;
+            }
+        }
+        return { start, end, text, wrapped };
     }
 
     consumeScripts(str, end) {
@@ -204,9 +218,20 @@ class Math2Pic {
         if (str[i] === '\\') {
             let j = i + 1;
             while (j < str.length && /[a-zA-Z]/.test(str[j])) j++;
+            const command = str.slice(i, j);
             if (str[j] === '{') {
                 const close = this.findMatching(str, j, '{', '}');
-                if (close !== -1) j = close + 1;
+                if (close !== -1) {
+                    j = close + 1;
+                    if (command === '\\frac') {
+                        let k = j;
+                        while (k < str.length && /\s/.test(str[k])) k++;
+                        if (str[k] === '{') {
+                            const denClose = this.findMatching(str, k, '{', '}');
+                            if (denClose !== -1) j = denClose + 1;
+                        }
+                    }
+                }
             }
             j = this.consumeScripts(str, j);
             return { start: i, end: j, text: str.slice(i, j), wrapped: false };
@@ -302,7 +327,13 @@ class Math2Pic {
         } catch (error) {
             if (seq !== this.renderSeq) return;
             console.error('Rendering error:', error);
-            this.setPreviewMessage('Fel vid rendering av ekvation. Kontrollera din syntax.', true);
+            const loadFailed = /MathJax/i.test(error?.message || '');
+            this.setPreviewMessage(
+                loadFailed
+                    ? 'Kunde inte ladda matematikrenderaren. Kontrollera nätverket och ladda om sidan.'
+                    : 'Fel vid rendering av ekvation. Kontrollera din syntax.',
+                true
+            );
             this.setDownloadEnabled(false);
         }
     }
@@ -316,7 +347,11 @@ class Math2Pic {
         if (window.MathJax?.typesetPromise) return;
         this.mathPreview.innerHTML = '<div class="loading" aria-hidden="true"></div>Laddar matematikrenderaren...';
         if (window.MathJax?.startup?.promise) {
-            await window.MathJax.startup.promise;
+            try {
+                await window.MathJax.startup.promise;
+            } catch (error) {
+                throw new Error('MathJax failed to start');
+            }
             return;
         }
         for (let i = 0; i < 200; i++) {
@@ -324,7 +359,11 @@ class Math2Pic {
             if (seq !== this.renderSeq) return;
             if (window.MathJax?.typesetPromise) return;
             if (window.MathJax?.startup?.promise) {
-                await window.MathJax.startup.promise;
+                try {
+                    await window.MathJax.startup.promise;
+                } catch (error) {
+                    throw new Error('MathJax failed to start');
+                }
                 return;
             }
         }
@@ -578,18 +617,23 @@ function startApp() {
     new Math2Pic();
 }
 
+function showMathJaxLoadError() {
+    const preview = document.getElementById('mathPreview');
+    if (preview && !preview.classList.contains('has-content')) {
+        preview.textContent = 'Kunde inte ladda matematikrenderaren. Kontrollera nätverket och ladda om sidan.';
+        preview.classList.add('is-error');
+    }
+}
+
 function waitForMathJax() {
     startApp();
+    const started = Date.now();
     const watch = () => {
         if (window.MathJax?.startup?.promise) {
-            window.MathJax.startup.promise.catch(() => {
-                const preview = document.getElementById('mathPreview');
-                if (preview && !preview.classList.contains('has-content')) {
-                    preview.textContent = 'Kunde inte ladda matematikrenderaren. Kontrollera nätverket och ladda om sidan.';
-                }
-            });
+            window.MathJax.startup.promise.catch(showMathJaxLoadError);
             return;
         }
+        if (Date.now() - started > 15000) showMathJaxLoadError();
         setTimeout(watch, 150);
     };
     watch();
