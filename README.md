@@ -76,12 +76,12 @@ Prova dessa exempelekvationer:
  - Bråk (`a/b`, `(x+1)/(x-1)` → `\frac{...}{...}`), rötter (`sqrt(x)` → `\sqrt{x}`), potenser / index (`x^2`, `x_1`).
 3. Det inslagna LaTeX-uttrycket matas in i en MathJax display-sträng: `$$…$$` och MathJax v3 (SVG-output) renderar direkt inuti `#mathPreview`.
 4. MathJax-konfiguration använder `svg: { fontCache: 'none' }` vilket gör att varje enskilt uttrycks `<svg>` innehåller egna `<defs>` med glyph-paths (viktigt för fristående export utan global cache).
-5. Vid nedladdning (PNG/JPG):
+5. Vid nedladdning (PNG):
  - `downloadImage()` hittar MathJax `<svg>`-elementet.
- - `buildStandaloneSVG()` klonar och serialiserar SVG:n, beräknar en tight bounding box via `getBBox()`, och packar in innehållet i en ny `<svg>` med vit bakgrund och padding.
- - Om `<defs>` saknas (oväntat när `fontCache: none` är aktiv) försöker koden kopiera glyph-definitioner från ett globalt cache-`<svg>`.
- - Den fristående SVG-strängen görs till en Blob–URL (och vid fel även en base64 data-URL fallback) och laddas i ett osynligt `Image()`-objekt.
- - När bilden har laddats ritas den på en offscreen `<canvas>` i 2× upplösning (skarp rasterisering) och exporteras via `canvas.toBlob()` som PNG eller JPG.
+ - `buildStandaloneSVG()` läser SVG:ns bredd och höjd i `ex`, räknar om till pixlar vid en fast referensstorlek och packar in uttrycket i en fristående SVG med padding.
+ - Storleksvalet (Liten / Medium / Stor) styr både förhandsvisningen och exportens upplösning. Exporten ritas i 2× den valda storleken så att bilden blir skarp.
+ - Den fristående SVG-strängen görs till en Blob-URL (och vid fel en base64 data-URL) och laddas i ett `Image()`-objekt.
+ - Bilden ritas på en offscreen `<canvas>` och exporteras via `canvas.toBlob()` som PNG. Transparent bakgrund lämnar canvas utan vit fyllnad.
 6. Vid SVG-nedladdning (denna knapp togs bort i nuvarande UI) skulle samma fristående SVG-sträng sparas direkt.
 7. Felhantering: Om rasteriseringen misslyckas faller koden tillbaka till en förenklad text-bild (fallback) – detta ska normalt inte aktiveras nu.
 

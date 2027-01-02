@@ -4,7 +4,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Konvertera matematiska ekvationer till nedladdningsbara bilder med enkla tangentbordssymboler.">
+    <meta name="theme-color" content="#f5f5f0">
     <title>Björns mattebilder - Konvertera matematik till bilder</title>
+    <link rel="icon" href="header_image.svg" type="image/svg+xml">
     <link rel="stylesheet" href="styles.css">
     <script>
     window.MathJax = {
@@ -20,7 +23,10 @@
                 'lim': '\\lim'
             }
         },
-        svg: { fontCache: 'none', scale: 1.2 }
+        svg: { fontCache: 'none', scale: 1.15 },
+        options: {
+            enableMenu: false
+        }
     };
     </script>
     <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
@@ -36,62 +42,65 @@
                     tangentbordssymboler</p>
             </header>
             <div class="bear-peek-wrapper">
-                <img src="header_image.svg" alt="Björn med matematikverktyg" class="header-image" />
+                <img src="header_image.svg" alt="" width="280" height="236" class="header-image" decoding="async" fetchpriority="high" />
             </div>
         </div>
 
         <main>
             <div class="input-section panel-paper">
-                <h2>Skriv din matematiska ekvation</h2>
+                <h2 id="input-heading">Skriv din matematiska ekvation</h2>
+                <label class="visually-hidden" for="mathInput">Matematisk ekvation</label>
                 <textarea id="mathInput" placeholder="Skriv din matematiska ekvation här... t.ex. x^2 + 2*x + 1 = 0"
-                    rows="4"></textarea>
+                    rows="4" aria-describedby="input-hint"></textarea>
+                <p id="input-hint" class="input-hint shortcut-hint">Tips: ekvationen renderas medan du skriver. Ctrl+Enter renderar direkt.</p>
 
                 <details class="symbol-panel">
-                    <summary class="symbol-toggle">▾ Infoga symbol</summary>
+                    <summary class="symbol-toggle">Infoga symbol</summary>
                     <div class="symbol-groups">
                         <div class="symbol-group">
                             <span class="symbol-group-label">Grekiska</span>
-                            <button class="symbol-btn" data-insert="alpha">α</button>
-                            <button class="symbol-btn" data-insert="beta">β</button>
-                            <button class="symbol-btn" data-insert="gamma">γ</button>
-                            <button class="symbol-btn" data-insert="delta">δ</button>
-                            <button class="symbol-btn" data-insert="pi">π</button>
-                            <button class="symbol-btn" data-insert="theta">θ</button>
-                            <button class="symbol-btn" data-insert="lambda">λ</button>
-                            <button class="symbol-btn" data-insert="sigma">σ</button>
-                            <button class="symbol-btn" data-insert="omega">ω</button>
-                            <button class="symbol-btn" data-insert="phi">φ</button>
+                            <button type="button" class="symbol-btn" data-insert="alpha" aria-label="Infoga alpha">α</button>
+                            <button type="button" class="symbol-btn" data-insert="beta" aria-label="Infoga beta">β</button>
+                            <button type="button" class="symbol-btn" data-insert="gamma" aria-label="Infoga gamma">γ</button>
+                            <button type="button" class="symbol-btn" data-insert="delta" aria-label="Infoga delta">δ</button>
+                            <button type="button" class="symbol-btn" data-insert="pi" aria-label="Infoga pi">π</button>
+                            <button type="button" class="symbol-btn" data-insert="theta" aria-label="Infoga theta">θ</button>
+                            <button type="button" class="symbol-btn" data-insert="lambda" aria-label="Infoga lambda">λ</button>
+                            <button type="button" class="symbol-btn" data-insert="sigma" aria-label="Infoga sigma">σ</button>
+                            <button type="button" class="symbol-btn" data-insert="omega" aria-label="Infoga omega">ω</button>
+                            <button type="button" class="symbol-btn" data-insert="phi" aria-label="Infoga phi">φ</button>
                         </div>
                         <div class="symbol-group">
                             <span class="symbol-group-label">Operatorer</span>
-                            <button class="symbol-btn" data-insert="sqrt()">√</button>
-                            <button class="symbol-btn" data-insert="approx">≈</button>
-                            <button class="symbol-btn" data-insert="+/-">±</button>
-                            <button class="symbol-btn" data-insert="<=">≤</button>
-                            <button class="symbol-btn" data-insert=">=">≥</button>
-                            <button class="symbol-btn" data-insert="!=">≠</button>
-                            <button class="symbol-btn" data-insert="->">→</button>
-                            <button class="symbol-btn" data-insert="*">×</button>
-                            <button class="symbol-btn" data-insert="/">÷</button>
-                            <button class="symbol-btn" data-insert="%">%</button>
-                            <button class="symbol-btn" data-insert="infinity">∞</button>
-                            <button class="symbol-btn" data-insert="integral">∫</button>
-                            <button class="symbol-btn" data-insert="sum">Σ</button>
-                            <button class="symbol-btn" data-insert="lim">lim</button>
+                            <button type="button" class="symbol-btn" data-insert="sqrt()" aria-label="Infoga kvadratrot">√</button>
+                            <button type="button" class="symbol-btn" data-insert="approx" aria-label="Infoga ungefär lika med">≈</button>
+                            <button type="button" class="symbol-btn" data-insert="+/-" aria-label="Infoga plusminus">±</button>
+                            <button type="button" class="symbol-btn" data-insert="<=" aria-label="Infoga mindre än eller lika med">≤</button>
+                            <button type="button" class="symbol-btn" data-insert=">=" aria-label="Infoga större än eller lika med">≥</button>
+                            <button type="button" class="symbol-btn" data-insert="!=" aria-label="Infoga inte lika med">≠</button>
+                            <button type="button" class="symbol-btn" data-insert="->" aria-label="Infoga pil">→</button>
+                            <button type="button" class="symbol-btn" data-insert="<->" aria-label="Infoga dubbelpil">↔</button>
+                            <button type="button" class="symbol-btn" data-insert="*" aria-label="Infoga multiplikation">×</button>
+                            <button type="button" class="symbol-btn" data-insert="/" aria-label="Infoga division eller bråk">÷</button>
+                            <button type="button" class="symbol-btn" data-insert="%" aria-label="Infoga procent">%</button>
+                            <button type="button" class="symbol-btn" data-insert="infinity" aria-label="Infoga oändlighet">∞</button>
+                            <button type="button" class="symbol-btn" data-insert="integral" aria-label="Infoga integral">∫</button>
+                            <button type="button" class="symbol-btn" data-insert="sum" aria-label="Infoga summa">Σ</button>
+                            <button type="button" class="symbol-btn" data-insert="lim" aria-label="Infoga gränsvärde">lim</button>
                         </div>
                         <div class="symbol-group">
                             <span class="symbol-group-label">Geometri</span>
-                            <button class="symbol-btn" data-insert="^{\circ}">°</button>
-                            <button class="symbol-btn" data-insert="angle">∠</button>
-                            <button class="symbol-btn" data-insert="| |">|x|</button>
+                            <button type="button" class="symbol-btn" data-insert="^{\circ}" aria-label="Infoga grader">°</button>
+                            <button type="button" class="symbol-btn" data-insert="angle" aria-label="Infoga vinkel">∠</button>
+                            <button type="button" class="symbol-btn" data-insert="| |" aria-label="Infoga absolutbelopp">|x|</button>
                         </div>
                         <div class="symbol-group">
                             <span class="symbol-group-label">Potenser / bråk</span>
-                            <button class="symbol-btn" data-insert="^2">x²</button>
-                            <button class="symbol-btn" data-insert="^3">x³</button>
-                            <button class="symbol-btn" data-insert="^{}">xⁿ</button>
-                            <button class="symbol-btn" data-insert="_{}">xₙ</button>
-                            <button class="symbol-btn" data-insert="()/()">(a)/(b)</button>
+                            <button type="button" class="symbol-btn" data-insert="^2" aria-label="Infoga kvadrat">x²</button>
+                            <button type="button" class="symbol-btn" data-insert="^3" aria-label="Infoga kubik">x³</button>
+                            <button type="button" class="symbol-btn" data-insert="^{}" aria-label="Infoga potens">xⁿ</button>
+                            <button type="button" class="symbol-btn" data-insert="_{}" aria-label="Infoga nedsänkt text">xₙ</button>
+                            <button type="button" class="symbol-btn" data-insert="()/()" aria-label="Infoga bråk">(a)/(b)</button>
                         </div>
                     </div>
                 </details>
@@ -99,22 +108,22 @@
             </div>
             <div class="preview-section panel-paper">
                 <h2>Förhandsvisning</h2>
-                <div id="mathPreview" class="math-preview">
+                <div id="mathPreview" class="math-preview" role="status" aria-live="polite" aria-atomic="true">
                     Din ekvation kommer att visas här...
                 </div>
                 <div class="controls">
                     <div class="controls-row">
-                        <span class="size-label">Storlek:</span>
-                        <div class="size-selector">
-                            <button class="size-btn" data-scale="0.7">Liten</button>
-                            <button class="size-btn active" data-scale="1.5">Medium</button>
-                            <button class="size-btn" data-scale="2.5">Stor</button>
+                        <span class="size-label" id="size-label">Storlek:</span>
+                        <div class="size-selector" role="group" aria-labelledby="size-label">
+                            <button type="button" class="size-btn" data-scale="0.85" aria-pressed="false">Liten</button>
+                            <button type="button" class="size-btn active" data-scale="1.2" aria-pressed="true">Medium</button>
+                            <button type="button" class="size-btn" data-scale="1.7" aria-pressed="false">Stor</button>
                         </div>
                     </div>
                     <div class="controls-row">
-                        <button id="downloadBtn" disabled>Ladda ner som PNG</button>
+                        <button type="button" id="downloadBtn" disabled>Ladda ner som PNG</button>
                         <label class="transparent-label"><input type="checkbox" id="transparentBg"> Transparent bakgrund</label>
-                        <button id="copyBtn" disabled>Kopiera till urklipp som text*</button>
+                        <button type="button" id="copyBtn" disabled>Kopiera till urklipp som text*</button>
                         <span class="copy-footnote">*vissa tecken kan inte kopieras som text, t.ex. bråk</span>
                     </div>
                 </div>
@@ -161,28 +170,29 @@
                 </div>
             </div>
 
-
-
             <div class="examples panel-paper">
                 <h3>Exempel</h3>
                 <div class="example-buttons">
-                    <button class="example-btn" data-formula="x + 7 = 15">Enkel ekvation</button>
-                    <button class="example-btn" data-formula="(1)/(2) + (1)/(4) = (3)/(4)">Bråkaddition</button>
-                    <button class="example-btn" data-formula="25/100 * 200 = 50">Procent</button>
-                    <button class="example-btn" data-formula="A = l * w">Rektangelarea</button>
-                    <button class="example-btn" data-formula="a^2 + b^2 = c^2">Pythagoras sats</button>
-                    <button class="example-btn" data-formula="sqrt(144) = 12">Kvadratrot</button>
-                    <button class="example-btn" data-formula="y = 2*x + 3">Linjär funktion</button>
-                    <button class="example-btn" data-formula="A = pi * r^2">Cirkelarea</button>
-                    <button class="example-btn" data-formula="x^2 - 9 = 0">Andragradsekvation</button>
-                    <button class="example-btn" data-formula="V = (4)/(3) * pi * r^3">Sfärvolym</button>
-                    <button class="example-btn" data-formula="3.5 * 10^4">Potensform</button>
-                    <button class="example-btn" data-formula="sin(30) = (1)/(2)">Trigonometri</button>
+                    <button type="button" class="example-btn" data-formula="x + 7 = 15">Enkel ekvation</button>
+                    <button type="button" class="example-btn" data-formula="(1)/(2) + (1)/(4) = (3)/(4)">Bråkaddition</button>
+                    <button type="button" class="example-btn" data-formula="25/100 * 200 = 50">Procent</button>
+                    <button type="button" class="example-btn" data-formula="A = l * w">Rektangelarea</button>
+                    <button type="button" class="example-btn" data-formula="a^2 + b^2 = c^2">Pythagoras sats</button>
+                    <button type="button" class="example-btn" data-formula="sqrt(144) = 12">Kvadratrot</button>
+                    <button type="button" class="example-btn" data-formula="y = 2*x + 3">Linjär funktion</button>
+                    <button type="button" class="example-btn" data-formula="A = pi * r^2">Cirkelarea</button>
+                    <button type="button" class="example-btn" data-formula="x^2 - 9 = 0">Andragradsekvation</button>
+                    <button type="button" class="example-btn" data-formula="V = (4)/(3) * pi * r^3">Sfärvolym</button>
+                    <button type="button" class="example-btn" data-formula="3.5 * 10^4">Potensform</button>
+                    <button type="button" class="example-btn" data-formula="sin(30) = (1)/(2)">Trigonometri</button>
                 </div>
             </div>
         </main>
     </div>
 
+    <noscript>
+        <p class="noscript-note">Aktivera JavaScript för att rendera och ladda ner ekvationer.</p>
+    </noscript>
     <script src="script.js"></script>
 </body>
 
