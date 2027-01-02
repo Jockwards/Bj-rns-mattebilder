@@ -10,6 +10,7 @@ class Math2Pic {
         this.symbolBtns    = document.querySelectorAll('.symbol-btn');
         this.imageScale    = 1.2;
         this.renderSeq     = 0;
+        this.exporting     = false;
         this.downloadLabel = this.downloadBtn.textContent;
 
         this.applyPreviewScale();
@@ -136,6 +137,21 @@ class Math2Pic {
                     if (depth === 0) {
                         let start = j;
                         while (start > 0 && /[\\a-zA-Z]/.test(str[start - 1])) start--;
+                        if (start > 0 && (str[start - 1] === '_' || str[start - 1] === '^')) {
+                            const marker = start - 1;
+                            if (marker > 0 && str[marker - 1] === ')') {
+                                let depth = 0;
+                                for (let k = marker - 1; k >= 0; k--) {
+                                    if (str[k] === ')') depth++;
+                                    else if (str[k] === '(') {
+                                        depth--;
+                                        if (depth === 0) { start = k; break; }
+                                    }
+                                }
+                            } else {
+                                start = this.extendAtomLeft(str, marker);
+                            }
+                        }
                         return { start, end: i + 1, text: str.slice(start, i + 1), wrapped: false };
                     }
                 }
@@ -143,9 +159,35 @@ class Math2Pic {
             return null;
         }
         let end = i + 1;
-        while (i >= 0 && /[a-zA-Z0-9.\\]/.test(str[i])) i--;
+        while (i >= 0 && /[a-zA-Z0-9.\\_^]/.test(str[i])) i--;
         if (end === i + 1) return null;
-        return { start: i + 1, end, text: str.slice(i + 1, end), wrapped: false };
+        const start = this.extendAtomLeft(str, i + 1);
+        return { start, end, text: str.slice(start, end), wrapped: false };
+    }
+
+    extendAtomLeft(str, start) {
+        let i = start;
+        while (i > 0 && /[a-zA-Z0-9.\\]/.test(str[i - 1])) i--;
+        return i;
+    }
+
+    consumeScripts(str, end) {
+        let i = end;
+        while (i < str.length && (str[i] === '_' || str[i] === '^')) {
+            if (str[i + 1] === '{') {
+                const close = this.findMatching(str, i + 1, '{', '}');
+                if (close === -1) break;
+                i = close + 1;
+            } else if (/\d/.test(str[i + 1] || '')) {
+                i += 1;
+                while (i < str.length && /\d/.test(str[i])) i++;
+            } else if (/[a-zA-Z]/.test(str[i + 1] || '')) {
+                i += 2;
+            } else {
+                break;
+            }
+        }
+        return i;
     }
 
     readAtomRight(str, slashIdx) {
@@ -155,20 +197,24 @@ class Math2Pic {
         if (str[i] === '(') {
             const close = this.findMatching(str, i);
             if (close === -1) return null;
-            return { start: i, end: close + 1, text: str.slice(i + 1, close), wrapped: true };
+            const end = this.consumeScripts(str, close + 1);
+            const text = end > close + 1 ? str.slice(i, end) : str.slice(i + 1, close);
+            return { start: i, end, text, wrapped: true };
         }
         if (str[i] === '\\') {
             let j = i + 1;
             while (j < str.length && /[a-zA-Z]/.test(str[j])) j++;
             if (str[j] === '{') {
                 const close = this.findMatching(str, j, '{', '}');
-                if (close !== -1) return { start: i, end: close + 1, text: str.slice(i, close + 1), wrapped: false };
+                if (close !== -1) j = close + 1;
             }
+            j = this.consumeScripts(str, j);
             return { start: i, end: j, text: str.slice(i, j), wrapped: false };
         }
         let j = i;
         while (j < str.length && /[a-zA-Z0-9.]/.test(str[j])) j++;
         if (j === i) return null;
+        j = this.consumeScripts(str, j);
         return { start: i, end: j, text: str.slice(i, j), wrapped: false };
     }
 
@@ -202,11 +248,11 @@ class Math2Pic {
         latex = this.replaceSqrt(latex);
         latex = latex.replace(/\+\/-/g, '\\pm');
         latex = latex.replace(/-\+/g, '\\mp');
-        latex = this.replaceFractions(latex);
         latex = latex.replace(/([a-zA-Z0-9)}\]])_\{([^}]+)\}/g, '$1_{$2}');
         latex = latex.replace(/([a-zA-Z0-9)}\]])\^\{([^}]+)\}/g, '$1^{$2}');
-        latex = latex.replace(/([a-zA-Z0-9)}\]])_([a-zA-Z0-9]+)/g, '$1_{$2}');
-        latex = latex.replace(/([a-zA-Z0-9)}\]])\^([a-zA-Z0-9]+)/g, '$1^{$2}');
+        latex = latex.replace(/([a-zA-Z0-9)}\]])_(\d+|[a-zA-Z])/g, '$1_{$2}');
+        latex = latex.replace(/([a-zA-Z0-9)}\]])\^(\d+|[a-zA-Z])/g, '$1^{$2}');
+        latex = this.replaceFractions(latex);
         latex = latex.replace(/(\\(?:lim|sum|int))_\{([^}]+)\}\^\{([^}]+)\}/g, '$1_{$2}^{$3}');
         latex = latex.replace(/(\\(?:lim|sum|int))_\{([^}]+)\}/g, '$1_{$2}');
         latex = latex.replace(/(\\lim)_([a-zA-Z0-9]+)\s*->\s*([a-zA-Z0-9\\infty]+)/g, '$1_{$2 \\to $3}');
@@ -233,7 +279,7 @@ class Math2Pic {
 
         if (!input) {
             this.setPreviewMessage('Din ekvation kommer att visas här...');
-            this.downloadBtn.disabled = true;
+            this.setDownloadEnabled(false);
             return;
         }
 
@@ -241,6 +287,8 @@ class Math2Pic {
             this.mathPreview.innerHTML = '<div class="loading" aria-hidden="true"></div>Renderar...';
             this.mathPreview.classList.remove('is-error');
             const latex = this.convertToLatex(input);
+            if (seq !== this.renderSeq) return;
+            await this.ensureMathJax(seq);
             if (seq !== this.renderSeq) return;
             this.mathPreview.innerHTML = `$$${latex}$$`;
             if (window.MathJax?.typesetPromise) {
@@ -250,13 +298,37 @@ class Math2Pic {
             }
             if (seq !== this.renderSeq) return;
             this.mathPreview.classList.add('has-content');
-            this.downloadBtn.disabled = !this.mathPreview.querySelector('svg');
+            this.setDownloadEnabled(!!this.mathPreview.querySelector('svg'));
         } catch (error) {
             if (seq !== this.renderSeq) return;
             console.error('Rendering error:', error);
             this.setPreviewMessage('Fel vid rendering av ekvation. Kontrollera din syntax.', true);
-            this.downloadBtn.disabled = true;
+            this.setDownloadEnabled(false);
         }
+    }
+
+    setDownloadEnabled(enabled) {
+        if (this.exporting) return;
+        this.downloadBtn.disabled = !enabled;
+    }
+
+    async ensureMathJax(seq) {
+        if (window.MathJax?.typesetPromise) return;
+        this.mathPreview.innerHTML = '<div class="loading" aria-hidden="true"></div>Laddar matematikrenderaren...';
+        if (window.MathJax?.startup?.promise) {
+            await window.MathJax.startup.promise;
+            return;
+        }
+        for (let i = 0; i < 200; i++) {
+            await new Promise(resolve => setTimeout(resolve, 150));
+            if (seq !== this.renderSeq) return;
+            if (window.MathJax?.typesetPromise) return;
+            if (window.MathJax?.startup?.promise) {
+                await window.MathJax.startup.promise;
+                return;
+            }
+        }
+        throw new Error('MathJax is not ready');
     }
 
     async downloadImage(format = 'png') {
@@ -265,14 +337,16 @@ class Math2Pic {
             alert('Ingen ekvation att ladda ner. Rendera en ekvation först.');
             return;
         }
+        this.exporting = true;
         this.downloadBtn.disabled = true;
         this.downloadBtn.textContent = 'Skapar bild...';
         try {
             await this.convertSVGToCanvas(svgElement, format);
         } catch (error) {
             console.error('Download error:', error);
-            alert('Misslyckades med att ladda ner bild. Försök igen.');
+            this.fallbackTextDownload(format);
         } finally {
+            this.exporting = false;
             this.downloadBtn.textContent = this.downloadLabel;
             this.downloadBtn.disabled = !this.mathPreview.querySelector('svg');
         }
@@ -449,11 +523,11 @@ class Math2Pic {
         s = s.replace(/\(([^)]+)\)\/\(([^)]+)\)/g, '($1)/($2)');
         s = s.replace(/\^\{([^}]+)\}/g, (_, exp) =>
             [...exp].map(c => superMap[c] || c).join(''));
-        s = s.replace(/\^([a-zA-Z0-9]+)/g, (_, exp) =>
+        s = s.replace(/\^(\d+|[a-zA-Z])/g, (_, exp) =>
             [...exp].map(c => superMap[c] || c).join(''));
         s = s.replace(/_\{([^}]+)\}/g, (_, sub) =>
             [...sub].map(c => subMap[c] || c).join(''));
-        s = s.replace(/_([a-zA-Z0-9]+)/g, (_, sub) =>
+        s = s.replace(/_(\d+|[a-zA-Z])/g, (_, sub) =>
             [...sub].map(c => subMap[c] || c).join(''));
         s = s.replace(/<->/g, '↔');
         s = s.replace(/->/g, '→');
@@ -505,25 +579,20 @@ function startApp() {
 }
 
 function waitForMathJax() {
-    if (window.MathJax?.startup?.promise) {
-        window.MathJax.startup.promise.then(startApp).catch(() => {
-            const preview = document.getElementById('mathPreview');
-            if (preview) preview.textContent = 'Kunde inte ladda matematikrenderaren. Kontrollera nätverket och ladda om sidan.';
-        });
-        return;
-    }
-    let tries = 0;
-    const timer = setInterval(() => {
-        tries += 1;
+    startApp();
+    const watch = () => {
         if (window.MathJax?.startup?.promise) {
-            clearInterval(timer);
-            waitForMathJax();
-        } else if (tries > 40) {
-            clearInterval(timer);
-            const preview = document.getElementById('mathPreview');
-            if (preview) preview.textContent = 'Kunde inte ladda matematikrenderaren. Kontrollera nätverket och ladda om sidan.';
+            window.MathJax.startup.promise.catch(() => {
+                const preview = document.getElementById('mathPreview');
+                if (preview && !preview.classList.contains('has-content')) {
+                    preview.textContent = 'Kunde inte ladda matematikrenderaren. Kontrollera nätverket och ladda om sidan.';
+                }
+            });
+            return;
         }
-    }, 100);
+        setTimeout(watch, 150);
+    };
+    watch();
 }
 
 document.addEventListener('DOMContentLoaded', waitForMathJax);
