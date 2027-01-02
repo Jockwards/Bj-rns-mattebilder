@@ -322,6 +322,7 @@ class Math2Pic {
                 throw new Error('MathJax is not ready');
             }
             if (seq !== this.renderSeq) return;
+            this.mathPreview.classList.remove('is-error');
             this.mathPreview.classList.add('has-content');
             this.setDownloadEnabled(!!this.mathPreview.querySelector('svg'));
         } catch (error) {
@@ -619,10 +620,10 @@ function startApp() {
 
 function showMathJaxLoadError() {
     const preview = document.getElementById('mathPreview');
-    if (preview && !preview.classList.contains('has-content')) {
-        preview.textContent = 'Kunde inte ladda matematikrenderaren. Kontrollera nätverket och ladda om sidan.';
-        preview.classList.add('is-error');
-    }
+    if (!preview || preview.classList.contains('has-content') || preview.dataset.loadErrorShown === '1') return;
+    preview.dataset.loadErrorShown = '1';
+    preview.textContent = 'Kunde inte ladda matematikrenderaren. Kontrollera nätverket och ladda om sidan.';
+    preview.classList.add('is-error');
 }
 
 function waitForMathJax() {
